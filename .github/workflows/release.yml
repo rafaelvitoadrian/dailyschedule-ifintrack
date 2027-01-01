@@ -18,7 +18,7 @@ jobs:
   prepare:
     if: >-
       github.event_name == 'workflow_dispatch' ||
-      (github.event.workflow_run.conclusion == 'success' &&
+      (contains(fromJSON('["success","failure"]'), github.event.workflow_run.conclusion) &&
        github.event.workflow_run.event == 'push' &&
        startsWith(github.event.workflow_run.head_branch, 'v'))
     runs-on: ubuntu-latest
@@ -36,7 +36,9 @@ jobs:
           [[ "$RUN" =~ ^[0-9]+$ ]]
           sha=$(gh api "repos/$GITHUB_REPOSITORY/commits/$TAG" --jq .sha)
           gh api "repos/$GITHUB_REPOSITORY/actions/runs/$RUN" | \
-            jq -e --arg sha "$sha" --arg tag "$TAG" '.head_sha==$sha and .head_branch==$tag and .event=="push" and .path==".github/workflows/ci.yml" and .conclusion=="success"'
+            jq -e --arg sha "$sha" --arg tag "$TAG" '.head_sha==$sha and .head_branch==$tag and .event=="push" and .path==".github/workflows/ci.yml" and .status=="completed"'
+          gh api "repos/$GITHUB_REPOSITORY/actions/runs/$RUN/jobs?filter=all" | \
+            jq -e 'any(.jobs[]; .name=="verify" and .conclusion=="success")'
           echo "version=$TAG" >> "$GITHUB_OUTPUT"
           mkdir files
           gh run download "$RUN" -R "$GITHUB_REPOSITORY" -n dailyschedule-linux-amd64 -D files
@@ -68,6 +70,7 @@ jobs:
           path: files/
           retention-days: 7
   release:
+    concurrency: release-${{ needs.prepare.outputs.version }}
     needs: prepare
     runs-on: ubuntu-latest
     permissions:
