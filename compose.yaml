@@ -1,0 +1,22 @@
+name: dailyschedule-ifintrack
+services:
+  scheduler:
+    image: ${DS_IMAGE:-dailyschedule-rust:local}
+    build:
+      context: .
+      args:
+        VCS_REF: ${VCS_REF:-local}
+    environment:
+      DATABASE_URL: ${DATABASE_URL:?Set the existing iFinTrack PostgreSQL URL}
+      AKUN_API_HOST: ${AKUN_API_HOST:?Set the trusted account API}
+      BUSINESS_TZ: ${BUSINESS_TZ:-Asia/Jakarta}
+      DISPATCH_TOKEN: ${DISPATCH_TOKEN:-}
+      SERVER_PORT: "9092"
+    ports:
+      - "${HOST_BIND:-127.0.0.1}:${HOST_PORT:-9092}:9092"
+    restart: unless-stopped
+    read_only: true
+    init: true
+    cap_drop: [ALL]
+    security_opt: ["no-new-privileges:true"]
+    stop_grace_period: 30s

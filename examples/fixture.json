@@ -1,0 +1,19 @@
+{
+  "name":"Contract tests",
+  "service":91,
+  "operatingDay":"2025-03-31",
+  "calendar":{"2025-04-01":false},
+  "actions":[
+    {"id":90,"bean":"IntegrationTest","name":"External","timeout":15,"triggerName":"Test"},
+    {"id":91,"bean":"DeadlineTest","name":"Short deadline","timeout":3}
+  ],
+  "definitions":[
+    {"id":901,"service":91,"action":1,"name":"Main, log","rule":{"start":"2025-03-01","time":"09:10:00","manual":true,"frequency":"DAILY"}},
+    {"id":902,"service":91,"action":3,"name":"Depends","depends":[901],"rule":{"start":"2025-03-01","time":"09:15:00","manual":true,"frequency":"DAILY"}},
+    {"id":903,"service":91,"action":2,"name":"Failed","rule":{"start":"2025-03-01","time":"09:20:00","manual":true,"frequency":"DAILY"}},
+    {"id":904,"service":91,"action":90,"name":"Callback","rule":{"start":"2025-03-01","time":"09:30:00","manual":true,"frequency":"DAILY"}},
+    {"id":905,"service":91,"action":91,"name":"Expire","rule":{"start":"2025-03-01","time":"09:32:00","manual":true,"frequency":"DAILY"}}
+  ],
+  "events":[{"id":9300,"definition":901,"day":"2025-03-29","scheduledTime":"2025-03-29T02:10:00Z","executionTime":"2025-03-29T02:10:04Z","status":"DONE"}],
+  "generate":["2025-03-31"]
+}
