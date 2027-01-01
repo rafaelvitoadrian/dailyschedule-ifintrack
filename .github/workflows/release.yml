@@ -1,0 +1,90 @@
+name: Attach verified deployment files
+on:
+  workflow_run:
+    workflows: ["Verify and package scheduler"]
+    types: [completed]
+  workflow_dispatch:
+    inputs:
+      tag:
+        description: Verified version tag
+        required: true
+      run:
+        description: Successful packaging run ID for the tag
+        required: true
+permissions:
+  actions: read
+  contents: read
+jobs:
+  prepare:
+    if: >-
+      github.event_name == 'workflow_dispatch' ||
+      (github.event.workflow_run.conclusion == 'success' &&
+       github.event.workflow_run.event == 'push' &&
+       startsWith(github.event.workflow_run.head_branch, 'v'))
+    runs-on: ubuntu-latest
+    outputs:
+      version: ${{ steps.check.outputs.version }}
+    steps:
+      - id: check
+        env:
+          TAG: ${{ inputs.tag || github.event.workflow_run.head_branch }}
+          RUN: ${{ inputs.run || github.event.workflow_run.id }}
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          set -euo pipefail
+          [[ "$TAG" =~ ^v[0-9]+[.][0-9]+[.][0-9]+(-[a-z0-9.]+)?$ ]]
+          [[ "$RUN" =~ ^[0-9]+$ ]]
+          sha=$(gh api "repos/$GITHUB_REPOSITORY/commits/$TAG" --jq .sha)
+          gh api "repos/$GITHUB_REPOSITORY/actions/runs/$RUN" | \
+            jq -e --arg sha "$sha" --arg tag "$TAG" '.head_sha==$sha and .head_branch==$tag and .event=="push" and .path==".github/workflows/ci.yml" and .conclusion=="success"'
+          echo "version=$TAG" >> "$GITHUB_OUTPUT"
+          mkdir files
+          gh run download "$RUN" -R "$GITHUB_REPOSITORY" -n dailyschedule-linux-amd64 -D files
+          cd files
+          sha256sum -c "dailyschedule-rust-$sha.sha256"
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262
+        with:
+          repository: rafaelvitoadrian/ifintrack-web-gui
+          ref: ffef17360698e4c4a77ba4e7c91290e837718b11
+          persist-credentials: false
+          path: gui
+      - uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020
+        with:
+          node-version: '24'
+      - working-directory: gui
+        run: |
+          npm ci
+          npm test
+          npm run build
+          mkdir ifintrack-web-gui
+          cp -r server dist ifintrack-web-gui/
+          cp docs/dailyschedule-rust.md ifintrack-web-gui/README.md
+          tar -czf ../files/ifintrack-web-gui-ffef173.tar.gz ifintrack-web-gui
+          cd ../files
+          sha256sum ifintrack-web-gui-ffef173.tar.gz > ifintrack-web-gui-ffef173.sha256
+      - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02
+        with:
+          name: deployment
+          path: files/
+          retention-days: 7
+  release:
+    needs: prepare
+    runs-on: ubuntu-latest
+    permissions:
+      contents: write
+    steps:
+      - uses: actions/download-artifact@d3f86a106a0bac45b974a628896c90dbdf5c8093
+        with:
+          name: deployment
+      - env:
+          GH_TOKEN: ${{ github.token }}
+          TAG: ${{ needs.prepare.outputs.version }}
+        run: |
+          set -eu
+          sha256sum -c *.sha256
+          args=()
+          if [[ "$TAG" == *-* ]]; then args+=(--prerelease); fi
+          gh release create "$TAG" -R "$GITHUB_REPOSITORY" --verify-tag "${args[@]}" \
+            --title "DailySchedule iFinTrack Rust $TAG" \
+            --notes "Linux AMD64. See [deployment guide](https://github.com/$GITHUB_REPOSITORY/blob/$TAG/README.md) and [compatibility matrix](https://github.com/$GITHUB_REPOSITORY/blob/$TAG/docs/migration-matrix.md). Use the Rust scheduler with iFinTrack GUI ffef173. External financial actions require a working idempotent consumer. Production data and vendor integrations were not tested." \
+            ./*.tar.gz ./*.sha256 ./*.image-id
