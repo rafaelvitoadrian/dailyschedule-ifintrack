@@ -1,0 +1,61 @@
+name: Verify and package scheduler
+on:
+  push:
+    branches: [main]
+    tags: ['v*']
+  pull_request:
+  workflow_dispatch:
+permissions:
+  contents: read
+jobs:
+  verify:
+    runs-on: ubuntu-latest
+    timeout-minutes: 45
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262
+        with:
+          persist-credentials: false
+      - run: rustup update stable && rustup default stable && rustup component add rustfmt clippy
+      - run: scripts/verify.sh
+      - name: Check migrations, import and health with disposable PostgreSQL
+        run: |
+          set -eu
+          docker network create check
+          export POSTGRES_PASSWORD="$(openssl rand -hex 24)"
+          docker run -d --name db --network check -e POSTGRES_PASSWORD postgres:17-alpine
+          until docker exec db pg_isready -h 127.0.0.1 -U postgres; do sleep 2; done
+          export DATABASE_URL="postgres://postgres:$POSTGRES_PASSWORD@db/postgres"
+          image="dailyschedule-rust:$GITHUB_SHA"
+          for i in 1 2; do docker run --rm --network check -e DATABASE_URL "$image" migrate; done
+          docker run --rm -i --network check -e DATABASE_URL "$image" dry-run < examples/fixture.json
+          docker run --rm --network check -e DATABASE_URL "$image" demo
+          docker run -d --read-only --name scheduler --network check -e DATABASE_URL -e AKUN_API_HOST=http://account:9091 "$image"
+          for i in {1..20}; do docker exec scheduler dailyschedule health && exit 0; sleep 1; done
+          docker logs scheduler
+          exit 1
+      - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02
+        with:
+          name: dailyschedule-linux-amd64
+          path: dist/
+          retention-days: 7
+  publish:
+    needs: verify
+    if: startsWith(github.ref, 'refs/tags/v') && github.event_name == 'push'
+    runs-on: ubuntu-latest
+    permissions:
+      packages: write
+      contents: read
+    steps:
+      - uses: actions/download-artifact@d3f86a106a0bac45b974a628896c90dbdf5c8093
+        with:
+          name: dailyschedule-linux-amd64
+      - env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+        run: |
+          set -eu
+          sha256sum -c *.sha256
+          docker load -i "dailyschedule-rust-$GITHUB_SHA.tar.gz"
+          image=ghcr.io/rafaelvitoadrian/dailyschedule-ifintrack
+          echo "$GH_TOKEN" | docker login ghcr.io -u "$GITHUB_ACTOR" --password-stdin
+          docker tag "dailyschedule-rust:$GITHUB_SHA" "$image:$GITHUB_REF_NAME"
+          docker push "$image:$GITHUB_REF_NAME"
