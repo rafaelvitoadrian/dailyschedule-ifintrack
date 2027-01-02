@@ -111,19 +111,20 @@ async fn step(s: &App) -> Web<bool> {
                 packet["attemptId"] = json!(key);
                 packet["deadline"] = json!(row.get::<DateTime<Utc>, _>("deadline"));
                 packet["latestScheduledDay"]=json!(sqlx::query_scalar::<_,Option<Day>>("SELECT max(day) FROM events WHERE definition=$1 AND day<$2 AND status<>'DELETED'").bind(row.get::<i64,_>("definition")).bind(day).fetch_one(&mut *c).await?);
+                let today = Utc::now().with_timezone(&s.tz).date_naive();
+                let operating: Day = sqlx::query_scalar(
+                    "SELECT coalesce(operating_day,$2) FROM services WHERE id=$1",
+                )
+                .bind(service)
+                .bind(today)
+                .fetch_one(&mut *c)
+                .await?;
+                packet["triggerMessage"] = trigger::message(&row, &packet, s.tz, operating, &key);
                 // Failed conversions roll back only the outbox work. A bad row
                 // must not keep the queue locked on the same event forever.
                 use sqlx::Acquire;
                 let mut sp = c.begin().await?;
-                let result = business::prepare(
-                    &mut sp,
-                    bean,
-                    &key,
-                    id,
-                    Utc::now().with_timezone(&s.tz).date_naive(),
-                    &mut packet,
-                )
-                .await;
+                let result = business::prepare(&mut sp, bean, &key, id, today, &mut packet).await;
                 match result {
                     Err(e) => {
                         sp.rollback().await?;

@@ -22,6 +22,7 @@ mod business;
 mod calendar;
 mod import;
 mod legacy;
+mod trigger;
 mod worker;
 use api::*;
 #[derive(Clone)]

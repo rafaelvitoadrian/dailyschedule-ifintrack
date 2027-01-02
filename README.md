@@ -2,7 +2,9 @@
 
 Layanan Rust mandiri untuk menu Daily Schedule. Satu proses menjalankan API Axum, penjadwal Tokio dan worker dengan antrean PostgreSQL. Akun, sesi, izin dan database berasal dari [akunkeuangan-service-rust](https://github.com/rafaelvitoadrian/akunkeuangan-service-rust). Tabel scheduler dan riwayat SQLx berada di schema `dailyschedule`.
 
-**Kandidat rilis untuk staging.** Pengiriman aksi eksternal memakai HTTP dan outbox PostgreSQL. Untuk aksi seperti settlement, hubungkan konsumen yang memahami kontrak pada [panduan integrasi](docs/integration.md) dan uji rekonsiliasi terlebih dahulu. JMS/VCIP lama tidak dapat membaca format baru secara langsung. Lihat [matriks migrasi](docs/migration-matrix.md) untuk batas kompatibilitas.
+**Integrasi iFinTrack.** [API akun](https://github.com/rafaelvitoadrian/akunkeuangan-service-rust/commit/9adbbd8) menggunakan modul Rust dari commit `c5f5c74`. Aktifkan `DAILY_SCHEDULE_ENABLED=true` di API PostgreSQL, dengan `POSTGRES_AUTO_MIGRATE=true` pada instalasi awal. Gunakan alamat API yang sama untuk kedua host GUI dan mode `session`. Periksa `/health/dailyschedule` dan menu Daily Schedule. Pada database baru, layanan iFinTrack menyediakan dua jadwal manual untuk membuat dan memublikasikan jadwal. Tidak ada data demo atau akses dispatcher di mode ini. Jangan menjalankan worker mandiri pada schema yang juga diproses worker terintegrasi.
+
+**Image mandiri.** Pengiriman aksi eksternal memakai HTTP dan outbox PostgreSQL. Untuk aksi seperti settlement, hubungkan konsumen yang memahami kontrak pada [panduan integrasi](docs/integration.md) dan uji rekonsiliasi terlebih dahulu. JMS/VCIP lama tidak dapat membaca format baru secara langsung. Lihat [matriks migrasi](docs/migration-matrix.md) untuk batas kompatibilitas.
 
 ## Menjalankan image
 
@@ -48,7 +50,7 @@ Jika belum ada data, lewati dua perintah impor. Untuk uji **khusus database seme
 Gunakan [perubahan GUI #10](https://github.com/rafaelvitoadrian/ifintrack-web-gui/pull/10) atau paket GUI dari rilis. Paket berisi hasil build Vite dan proxy Node. Dengan Node 24, jalankan dari direktori yang memuat arsip GUI.
 
 ```bash
-tar -xzf ifintrack-web-gui-ffef173.tar.gz
+tar -xzf ifintrack-web-gui-117e50d.tar.gz
 cd ifintrack-web-gui
 export AKUN_API_HOST=http://127.0.0.1:9091
 export AKUN_DAILY_SCHEDULE_HOST=http://127.0.0.1:9092

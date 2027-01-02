@@ -47,7 +47,7 @@ jobs:
       - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262
         with:
           repository: rafaelvitoadrian/ifintrack-web-gui
-          ref: ffef17360698e4c4a77ba4e7c91290e837718b11
+          ref: 117e50de86c8b348cb79852ce4961c62af79c4df
           persist-credentials: false
           path: gui
       - uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020
@@ -61,9 +61,9 @@ jobs:
           mkdir ifintrack-web-gui
           cp -r server dist ifintrack-web-gui/
           cp docs/dailyschedule-rust.md ifintrack-web-gui/README.md
-          tar -czf ../files/ifintrack-web-gui-ffef173.tar.gz ifintrack-web-gui
+          tar -czf ../files/ifintrack-web-gui-117e50d.tar.gz ifintrack-web-gui
           cd ../files
-          sha256sum ifintrack-web-gui-ffef173.tar.gz > ifintrack-web-gui-ffef173.sha256
+          sha256sum ifintrack-web-gui-117e50d.tar.gz > ifintrack-web-gui-117e50d.sha256
       - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02
         with:
           name: deployment
@@ -89,5 +89,5 @@ jobs:
           if [[ "$TAG" == *-* ]]; then args+=(--prerelease); fi
           gh release create "$TAG" -R "$GITHUB_REPOSITORY" --verify-tag "${args[@]}" \
             --title "DailySchedule iFinTrack Rust $TAG" \
-            --notes "Linux AMD64. See [deployment guide](https://github.com/$GITHUB_REPOSITORY/blob/$TAG/README.md) and [compatibility matrix](https://github.com/$GITHUB_REPOSITORY/blob/$TAG/docs/migration-matrix.md). Use the Rust scheduler with iFinTrack GUI ffef173. External financial actions require a working idempotent consumer. Production data and vendor integrations were not tested." \
+            --notes "Linux AMD64. See [deployment guide](https://github.com/$GITHUB_REPOSITORY/blob/$TAG/README.md) and [compatibility matrix](https://github.com/$GITHUB_REPOSITORY/blob/$TAG/docs/migration-matrix.md). Use the Rust scheduler with iFinTrack GUI 117e50d. External financial actions require a working idempotent consumer. Production data and vendor integrations were not tested." \
             ./*.tar.gz ./*.sha256 ./*.image-id

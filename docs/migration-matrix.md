@@ -1,6 +1,6 @@
 # Peta migrasi
 
-Acuan [DailySchedule Java e1f8b40](https://github.com/rafaelvitoadrian/dailyschedule/tree/e1f8b40), [GUI ffef173](https://github.com/rafaelvitoadrian/ifintrack-web-gui/tree/ffef173), [akun Rust 1946693](https://github.com/rafaelvitoadrian/akunkeuangan-service-rust/tree/1946693). Status mencerminkan pengujian pada data sintetis. Belum dilakukan perbandingan output terhadap deployment Java dan data produksi.
+Acuan [DailySchedule Java e1f8b40](https://github.com/rafaelvitoadrian/dailyschedule/tree/e1f8b40), [GUI 117e50d](https://github.com/rafaelvitoadrian/ifintrack-web-gui/tree/117e50d), [akun Rust 9adbbd8](https://github.com/rafaelvitoadrian/akunkeuangan-service-rust/tree/9adbbd8). Status mencerminkan pengujian pada data sintetis. Belum dilakukan perbandingan output terhadap deployment Java dan data produksi.
 
 | Modul dan sumber Java | Perilaku dan pengganti Rust | Bukti atau batas |
 |---|---|---|
@@ -18,16 +18,25 @@ Acuan [DailySchedule Java e1f8b40](https://github.com/rafaelvitoadrian/dailysche
 
 ## Daftar NamedAction
 
+`src/trigger.rs` membuat pesan pemicu untuk 42 aksi eksternal. Tes
+`tests/business.py` menggunakan penerima simulasi. Tiga aksi berikut juga
+memiliki pembuat pesan bisnis Rust berdasarkan [service/eventaction pada
+4acfdd5](https://github.com/rafaelvitoadrian/akunkeuangan-service-v2/tree/4acfdd55609b4a5cdad01e7a28ebcffed78a1072/src/main/java/com/vito/akunkeuangan/service/eventaction).
+Untuk 39 aksi lain, source yang tersedia berakhir pada pemicu. Tidak ada
+perhitungan biaya, penghapusan, penerbitan laporan, atau transaksi korporasi
+otomatis dalam pengujian tersebut.
+
+
 Semua nama di bawah dapat dijadikan bean pada katalog actions. Entri eksternal merepresentasikan pesan untuk pelaksana lain. Implementasi sistem settlement, corporate action, laporan, dan invoicing tidak tersedia di source scheduler. Aktifkan hanya action yang sudah memiliki konsumen tepercaya dan mapping yang diuji.
 
 | Nama bean Java | Eksekusi |
 |---|---|
-| StartOfDay | Outbox eksternal |
+| StartOfDay | Seleksi transaksi dan pembuatan pasangan SI di Rust, pengiriman via outbox |
 | AddSettlementEngineRules | Outbox eksternal |
 | RemoveSettlementEngineRules | Outbox eksternal |
-| RunSettlementBatch | Outbox eksternal |
+| RunSettlementBatch | CreateBatchNotificationMsg di Rust, pengiriman via outbox |
 | CancelUnmatchedSettlementInstructions | Outbox eksternal |
-| DownTime | Outbox eksternal |
+| DownTime | OperatingDateMsg di Rust, pengiriman via outbox |
 | LogAction | Lokal |
 | ErrorAction | Lokal |
 | Realignment | Outbox eksternal |

@@ -67,3 +67,45 @@ DS_DISPOSABLE_TEST=yes DS_TEST_PORT=19092 AKUN_TEST_PORT=19091 python3 tests/liv
 ```
 
 Tes melakukan login, mengubah jadwal uji, mengeksekusi aksi, menguji timeout dan logout. Untuk mengulang dari awal gunakan database uji baru. Uji browser langsung di repo GUI tersedia dalam `scripts/test-schedule-live.cjs`.
+
+## Pemicu dan instruksi di image mandiri 0.1.1
+
+Field `triggerMessage` menyimpan format JSON dari `DailyScheduleJob`.
+`triggerName` yang terisi memilih `ScheduledEventTriggerMsg` dengan tanggal
+operasional layanan, batas waktu lokal, nama unik dan ID percobaan untuk
+korelasi audit. Selain itu formatnya `EventExecutionTriggerMsg` dengan
+parameter, hari sebelumnya, ID kalender lokal berupa ID layanan dan header
+korelasi. Sesuaikan ID kalender lokal dengan RDM di penerima. Nilai
+`actionCode` mengikuti NamedAction, atau null untuk bean khusus.
+
+Field tambahan `command` hanya ada pada tiga pembuat pesan akun.
+
+* `RunSettlementBatch` membentuk CreateBatchNotificationMsg dengan grup BASIC.
+* `DownTime` mengisi OperatingDateMsg menggunakan tanggal lokal saat eksekusi.
+* `StartOfDay` memilih transaksi aktif tanpa pasangan di tabel instruksi,
+  sesuai filter layanan akun Rust. Snapshot transaksional menyimpan nominal
+  bilangan bulat 64 bit tanpa pembulatan. Nilai pecahan atau di luar rentang
+  menggagalkan percobaan. Jika kosong, pekerjaan selesai lokal. Jika terisi,
+  ambil GET `/internal/pairs/{attemptId}` dengan Bearer dispatcher yang sama,
+  lalu gunakan `?after={next}` sampai next null. Jangan konversi ID atau nominal
+  ke floating point. Setiap halaman memuat maksimal 100 pasang instruksi.
+  Format mengikuti SIUpdateWorker dan SettlementInstructionPairCreateConverter
+  dari Java. Verifikasi pemetaan rekening penerbit 1, pihak 52, instrumen 55,
+  dan jenis transaksi 4 sebelum aktivasi. Deduplicasikan setiap `messageId`
+  dan periksa referensi transaksi lintas percobaan. Setelah seluruh pasangan
+  terkonfirmasi, balas dengan `{"ok":true,"processed":101}` bila count 101.
+  Jumlah parsial ditolak. Halaman tidak tersedia setelah penyelesaian atau
+  kedaluwarsa. Terapkan kontrol akses dan retensi database untuk snapshot.
+
+Pada instalasi mandiri dengan role runtime terbatas, hanya bila StartOfDay
+benar-benar akan dihubungkan, berikan SELECT untuk kolom
+`id,id_akuntransaksi,internalreference,transaksi_date,nominal,archived_at`
+pada public.transaksikeuangan dan `instructionreference` pada
+public.csv_settlementinstruction_akunkeuangan. Dispatcher mendapat akses
+informasi keuangan lintas akun. Jangan aktifkan untuk konsumen tidak tepercaya.
+
+Untuk tes kontrak lokal, gunakan database sekali pakai dengan migrasi kedua
+layanan dan data sintetis dari `tests/transactions.sql`. Impor keluaran
+`python3 tests/business.py fixture` ke CLI `dailyschedule import`. Berikan
+variabel yang sama seperti pada tes live di atas dan jalankan
+`python3 tests/business.py`. Tes mengirim pengakuan simulasi untuk 42 aksi.

@@ -6,3 +6,4 @@
 export.json
 *.env
 *.sql.gz
+__pycache__/
