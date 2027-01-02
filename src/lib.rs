@@ -219,6 +219,7 @@ pub async fn embedded(
     if auto_migrate {
         migrate(&db).await?;
         install_operations(&db).await?;
+        trigger::install_catalog(&db).await?;
     }
     let s = App {
         db,

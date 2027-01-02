@@ -6,7 +6,15 @@ pub async fn services(State(s): State<App>, Extension(u): Extension<User>) -> We
     Ok(Json(sqlx::query_scalar("SELECT jsonb_build_object('id',id,'displayName',name,'operatingDay',coalesce(operating_day,$2)) FROM services WHERE members IS NULL OR $1=ANY(members) ORDER BY id").bind(u.id).bind(today).fetch_all(&s.db).await?))
 }
 pub async fn actions(State(s): State<App>) -> Web<Json<Vec<V>>> {
-    Ok(Json(sqlx::query_scalar("SELECT jsonb_build_object('id',id,'displayName',name,'name',name,'beanName',bean,'timeout',timeout,'triggerName',trigger_name,'nonTransactional',non_transactional) FROM actions ORDER BY id").fetch_all(&s.db).await?))
+    let mut items:Vec<V>=sqlx::query_scalar("SELECT jsonb_build_object('id',id,'displayName',name,'name',name,'beanName',bean,'timeout',timeout,'triggerName',trigger_name,'nonTransactional',non_transactional) FROM actions ORDER BY id").fetch_all(&s.db).await?;
+    for item in &mut items {
+        let bean = item["beanName"].as_str().ok_or(DOWN)?;
+        let external = trigger::needs_dispatch(bean);
+        item["actionCode"] = json!(trigger::action_code(bean));
+        item["external"] = json!(external);
+        item["dispatchConfigured"] = json!(external && s.worker.is_some());
+    }
+    Ok(Json(items))
 }
 pub async fn access(c: &mut Conn, u: &User, service: i64) -> Web<()> {
     sqlx::query(
@@ -184,6 +192,15 @@ pub async fn definition(
     let mut c = s.db.begin().await?;
     let x = legacy::decode(&body, Utc::now().with_timezone(&s.tz).date_naive())?;
     access(&mut c, &u, x.service).await?;
+    if s.worker.is_none() {
+        let bean: String = sqlx::query_scalar("SELECT bean FROM actions WHERE id=$1")
+            .bind(x.action)
+            .fetch_one(&mut *c)
+            .await?;
+        if trigger::needs_dispatch(&bean) {
+            return Err(Error(Code::CONFLICT, "External action has no dispatcher"));
+        }
+    }
     calendar::save(&mut c, &x).await?;
     calendar::validate(&mut c, x.service).await?;
     audit(&mut c, &u, "definition", x.id, json!({"service":x.service})).await?;
