@@ -10,5 +10,5 @@ GRANT USAGE ON ALL SEQUENCES IN SCHEMA dailyschedule TO :"runtime";
 GRANT UPDATE(id) ON dailyschedule.services TO :"runtime";
 GRANT INSERT, UPDATE ON dailyschedule.events,dailyschedule.instances,dailyschedule.definitions,dailyschedule.attempts TO :"runtime";
 GRANT INSERT, UPDATE, DELETE ON dailyschedule.dependencies TO :"runtime";
-GRANT INSERT ON dailyschedule.audit,dailyschedule.requests,dailyschedule.log_effects TO :"runtime";
+GRANT INSERT ON dailyschedule.settlement_pairs,dailyschedule.audit,dailyschedule.requests,dailyschedule.log_effects TO :"runtime";
 COMMIT;

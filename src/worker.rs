@@ -2,6 +2,12 @@ use super::*;
 use subtle::ConstantTimeEq;
 const BLOCKED: &str = "EXISTS (SELECT FROM dependencies d JOIN events p ON p.id=d.prerequisite WHERE d.event=e.id AND p.status NOT IN ('DONE','DELETED'))";
 
+pub async fn initialize(s: &App) -> Web<()> {
+    rollover(s).await?;
+    s.beat
+        .store(Utc::now().timestamp(), std::sync::atomic::Ordering::Relaxed);
+    Ok(())
+}
 pub async fn run(s: App) {
     let mut next_check = tokio::time::Instant::now();
     loop {
@@ -105,12 +111,39 @@ async fn step(s: &App) -> Web<bool> {
                 packet["attemptId"] = json!(key);
                 packet["deadline"] = json!(row.get::<DateTime<Utc>, _>("deadline"));
                 packet["latestScheduledDay"]=json!(sqlx::query_scalar::<_,Option<Day>>("SELECT max(day) FROM events WHERE definition=$1 AND day<$2 AND status<>'DELETED'").bind(row.get::<i64,_>("definition")).bind(day).fetch_one(&mut *c).await?);
-                sqlx::query("UPDATE attempts SET payload=$1 WHERE id=$2")
-                    .bind(packet)
-                    .bind(&key)
-                    .execute(&mut *c)
-                    .await?;
-                None
+                // Failed conversions roll back only the outbox work. A bad row
+                // must not keep the queue locked on the same event forever.
+                use sqlx::Acquire;
+                let mut sp = c.begin().await?;
+                let result = business::prepare(
+                    &mut sp,
+                    bean,
+                    &key,
+                    id,
+                    Utc::now().with_timezone(&s.tz).date_naive(),
+                    &mut packet,
+                )
+                .await;
+                match result {
+                    Err(e) => {
+                        sp.rollback().await?;
+                        tracing::error!(id, bean, ?e, "cannot prepare business action");
+                        Some(false)
+                    }
+                    Ok(business::Delivery::Empty) => {
+                        sp.commit().await?;
+                        Some(true)
+                    }
+                    Ok(business::Delivery::Required) => {
+                        sqlx::query("UPDATE attempts SET payload=$1 WHERE id=$2")
+                            .bind(packet)
+                            .bind(&key)
+                            .execute(&mut *sp)
+                            .await?;
+                        sp.commit().await?;
+                        None
+                    }
+                }
             }
             _ => {
                 tracing::error!(id, bean, "external dispatcher disabled");
@@ -163,7 +196,7 @@ async fn finish(c: &mut Conn, user: &User, id: i64, key: &str, ok: bool, data: V
     )
     .await
 }
-fn authorize(s: &App, h: &HeaderMap) -> Web<()> {
+pub(super) fn authorize(s: &App, h: &HeaderMap) -> Web<()> {
     let expected = s.worker.as_ref().ok_or(MISSING)?;
     let key = h
         .get("authorization")
@@ -190,7 +223,7 @@ pub async fn result(
     authorize(&s, &h)?;
     let ok = data["ok"].as_bool().ok_or(BAD)?;
     let mut c = s.db.begin().await?;
-    let row=sqlx::query("SELECT e.id,a.response,e.deadline>clock_timestamp() AS active FROM attempts a JOIN events e ON a.event=e.id WHERE a.id=$1 AND a.delivered IS NOT NULL FOR UPDATE OF e,a").bind(&key).fetch_one(&mut *c).await?;
+    let row=sqlx::query("SELECT e.id,a.response,a.payload,e.deadline>clock_timestamp() AS active FROM attempts a JOIN events e ON a.event=e.id WHERE a.id=$1 AND a.delivered IS NOT NULL FOR UPDATE OF e,a").bind(&key).fetch_one(&mut *c).await?;
     if let Some(old) = row.get::<Option<V>, _>("response") {
         return if old == data {
             Ok(Code::NO_CONTENT)
@@ -201,6 +234,7 @@ pub async fn result(
     if row.get::<Option<bool>, _>("active") != Some(true) {
         return Err(CONFLICT);
     }
+    business::validate_ack(&row.get::<V, _>("payload")["command"], &data)?;
     finish(&mut c, &system(), row.get("id"), &key, ok, data).await?;
     c.commit().await?;
     Ok(Code::NO_CONTENT)
